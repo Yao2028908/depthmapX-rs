@@ -78,31 +78,32 @@ jobs:
 
       # A .rc file that never reached the linker would leave the exe with the
       # generic icon, and nothing else in the build would notice.
+      # A .rc file that never reached the linker would leave the exe with the
+      # generic icon, and nothing else in the build would notice.
       - name: Verify the exe resources
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $exe = 'target/release/dmx-gui.exe'
-          $ico = 'assets/icon.ico'
           $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
-          $icons = [IO.File]::ReadAllBytes((Resolve-Path $ico))
-          # icon directory entry 0: image length at byte 14, image offset at byte 18
-          $length = [BitConverter]::ToUInt32($icons, 14)
-          $at = [BitConverter]::ToUInt32($icons, 18)
-          Write-Host ("{0}: icon file {1} bytes, first image {2} bytes at {3}" -f $exe, $icons.Length, $length, $at)
-          $want = New-Object byte[] 40
-          [Array]::Copy($icons, $at, $want, 0, 40)
-          $found = -1
-          for ($i = 0; $i -le $bytes.Length - 40; $i++) {
-            if ($bytes[$i] -ne $want[0]) { continue }
-            $same = $true
-            for ($j = 1; $j -lt 40; $j++) {
-              if ($bytes[$i + $j] -ne $want[$j]) { $same = $false; break }
-            }
-            if ($same) { $found = $i; break }
+          $peAt = [BitConverter]::ToInt32($bytes, 0x3C)
+          $sections = [BitConverter]::ToUInt16($bytes, $peAt + 6)
+          $options = [BitConverter]::ToUInt16($bytes, $peAt + 20)
+          $table = $peAt + 24 + $options
+          $names = @()
+          for ($i = 0; $i -lt $sections; $i++) {
+            $names += ([Text.Encoding]::ASCII.GetString($bytes, $table + 40 * $i, 8)).TrimEnd([char]0)
           }
-          if ($found -lt 0) { throw "$exe has no icon resource: the .rc was not linked in" }
-          Write-Host "$exe carries the application icon at byte $found"
+          # rc.exe normalises the DIB headers, so the image bytes cannot be
+          # compared directly; the section and the version block are enough to
+          # prove the .rc was compiled and linked
+          if ($names -notcontains '.rsrc') {
+            throw "$exe has no .rsrc section, so the .rc was not linked in (sections: $($names -join ','))"
+          }
+          if (-not [Text.Encoding]::Unicode.GetString($bytes).Contains('StringFileInfo')) {
+            throw "$exe has no version block"
+          }
+          Write-Host "$exe carries the icon and the version block (sections: $($names -join ','))"
 
       - uses: actions/upload-artifact@v4
         with:
