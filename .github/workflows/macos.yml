@@ -1,0 +1,93 @@
+name: macos
+
+# The GitHub hosted macOS runner works for this repository, so the universal
+# package can be produced and attached to a release without a Mac in the room.
+# The runner uploads the files itself: fetching a 25 MB artifact down to a
+# workstation and pushing it back up is both slower and pointless.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that receives the packages
+        required: true
+        default: v0.1.0
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  macos:
+    name: dist (macos-universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-universal
+
+      - name: cargo test
+        run: cargo test --workspace --release
+
+      - name: Package (macOS universal)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release -p dmx-cli -p dmx-gui --target "$t"
+          done
+          mkdir -p target/universal
+          for b in dmx dmx-gui; do
+            lipo -create \
+              -output "target/universal/$b" \
+              "target/aarch64-apple-darwin/release/$b" \
+              "target/x86_64-apple-darwin/release/$b"
+          done
+          DMX_BIN_DIR=target/universal bash ./scripts/package.sh macos-universal
+
+          # A bare Mach-O binary has no menu bar and no Dock icon, so ship the
+          # GUI inside a real .app bundle as well.
+          version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' crates/dmx-cli/Cargo.toml | head -n1)"
+          app="target/dmx-gui.app"
+          rm -rf "$app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/universal/dmx-gui "$app/Contents/MacOS/dmx-gui"
+          chmod +x "$app/Contents/MacOS/dmx-gui"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>depthmapX (Rust)</string>
+            <key>CFBundleDisplayName</key><string>depthmapX (Rust)</string>
+            <key>CFBundleIdentifier</key><string>org.depthmapx.rust</string>
+            <key>CFBundleExecutable</key><string>dmx-gui</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          ditto -c -k --keepParent "$app" "dist/dmx-$version-macos-universal-app.zip"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmx-macos-universal
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" dist/* --clobber
