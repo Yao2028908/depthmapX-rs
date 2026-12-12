@@ -86,20 +86,23 @@ jobs:
           $ico = 'assets/icon.ico'
           $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
           $icons = [IO.File]::ReadAllBytes((Resolve-Path $ico))
-          # the first image in the .ico, byte for byte, has to be in the PE
-          $at = [BitConverter]::ToUInt32($icons, 12)
-          $want = $icons[$at..($at + 39)]
-          $found = $false
-          for ($i = 0; $i -le $bytes.Length - $want.Length; $i++) {
+          # icon directory entry 0: image length at byte 14, image offset at byte 18
+          $length = [BitConverter]::ToUInt32($icons, 14)
+          $at = [BitConverter]::ToUInt32($icons, 18)
+          Write-Host ("{0}: icon file {1} bytes, first image {2} bytes at {3}" -f $exe, $icons.Length, $length, $at)
+          $want = New-Object byte[] 40
+          [Array]::Copy($icons, $at, $want, 0, 40)
+          $found = -1
+          for ($i = 0; $i -le $bytes.Length - 40; $i++) {
             if ($bytes[$i] -ne $want[0]) { continue }
             $same = $true
-            for ($j = 1; $j -lt $want.Length; $j++) {
+            for ($j = 1; $j -lt 40; $j++) {
               if ($bytes[$i + $j] -ne $want[$j]) { $same = $false; break }
             }
-            if ($same) { $found = $true; break }
+            if ($same) { $found = $i; break }
           }
-          if (-not $found) { throw "$exe has no icon resource: the .rc was not linked in" }
-          Write-Host "$exe carries the application icon"
+          if ($found -lt 0) { throw "$exe has no icon resource: the .rc was not linked in" }
+          Write-Host "$exe carries the application icon at byte $found"
 
       - uses: actions/upload-artifact@v4
         with:
