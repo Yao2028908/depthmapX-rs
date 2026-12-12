@@ -1,0 +1,37 @@
+# AppVeyor offers free macOS machines for open source projects.
+#
+# Setup is two clicks:
+#   1. https://ci.appveyor.com/login  ->  Sign in with GitHub
+#   2. New Project -> Yao2028908/depthmapXRust -> Add,
+#      then New Build -> pick branch `rust` -> Build.
+#
+# `os: macOS` lets AppVeyor choose its default macOS image; add
+# `osx_image: xcode15.2` here if you ever need to pin one.
+version: '{build}'
+
+# the Rust rewrite lives on `rust`; master is the untouched C++ tree
+branches:
+  only:
+    - rust
+
+os: macOS
+
+install:
+  - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+  - $HOME/.cargo/bin/rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+build_script:
+  - $HOME/.cargo/bin/cargo build --release -p dmx-cli -p dmx-gui --target aarch64-apple-darwin
+  - $HOME/.cargo/bin/cargo build --release -p dmx-cli -p dmx-gui --target x86_64-apple-darwin
+
+test_script:
+  - $HOME/.cargo/bin/cargo test --workspace --release
+
+after_build:
+  - mkdir -p target/universal
+  - bash -c 'for b in dmx dmx-gui; do lipo -create -output target/universal/$b target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b; done'
+  - DMX_BIN_DIR=target/universal bash ./scripts/package.sh macos-universal
+
+artifacts:
+  - path: dist/*.tar.gz
+    name: dmx-macos

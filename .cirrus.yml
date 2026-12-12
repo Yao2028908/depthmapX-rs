@@ -1,0 +1,27 @@
+# Cirrus CI gives open source projects free macOS machines. Install the Cirrus
+# CI GitHub App on this repository and this task runs on the next push.
+# It exists because GitHub-hosted macOS runners are not being scheduled for
+# this account, while ubuntu and windows runners work fine.
+task:
+  name: macOS universal
+  macos_instance:
+    image: ghcr.io/cirruslabs/macos-sonoma-xcode:latest
+
+  install_script:
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+    - $HOME/.cargo/bin/rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+  build_script:
+    - for t in aarch64-apple-darwin x86_64-apple-darwin; do $HOME/.cargo/bin/cargo build --release -p dmx-cli -p dmx-gui --target $t; done
+
+  test_script:
+    - $HOME/.cargo/bin/cargo test --workspace --release
+
+  package_script:
+    - mkdir -p target/universal
+    - for b in dmx dmx-gui; do lipo -create -output target/universal/$b target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b; done
+    - DMX_BIN_DIR=target/universal bash ./scripts/package.sh macos-universal
+
+  artifacts:
+    path: dist/*.tar.gz
+    type: application/gzip

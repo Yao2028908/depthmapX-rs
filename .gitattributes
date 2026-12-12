@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+# reference data and screenshots must stay byte exact
+testdata/** -text
+*.png binary
+*.graph binary

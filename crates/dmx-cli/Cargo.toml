@@ -1,0 +1,14 @@
+[package]
+name = "dmx-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Command line interface for the depthmapX Rust rewrite"
+
+[[bin]]
+name = "dmx"
+path = "src/main.rs"
+
+[dependencies]
+dmx-core = { path = "../dmx-core" }
+dmx-io = { path = "../dmx-io" }

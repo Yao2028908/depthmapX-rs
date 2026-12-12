@@ -1,0 +1,9 @@
+# No project-level cargo configuration is required.
+#
+# The build works with any host toolchain: on Windows/MSVC nothing extra is
+# needed, on Windows/GNU add the MinGW bin directory to PATH, and on Linux or
+# macOS just run cargo build --release.
+#
+# A crates.io mirror (for Chinese networks, rsproxy or similar) belongs in your
+# own user level config at ~/.cargo/config.toml, not here, so that this file
+# never redirects CI or other machines away from crates.io.

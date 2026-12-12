@@ -1,0 +1,40 @@
+[package]
+name = "dmx-gui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust desktop UI for the depthmapX engine"
+
+[[bin]]
+name = "dmx-gui"
+path = "src/main.rs"
+
+[dependencies]
+dmx-core = { path = "../dmx-core" }
+dmx-io = { path = "../dmx-io" }
+# native file dialog (Explorer style on Windows, Finder panel on macOS,
+# xdg portal on Linux); it is the reason File > Open is usable at all
+# PNG encoding for the 300 dpi screenshots (pure Rust)
+png = "0.17"
+rfd = "0.15"
+
+# "system_fonts" installs a font provider that fills in glyphs the bundled fonts
+# lack (CJK, Arabic, Devanagari...). "clipboard" wires Ctrl+C/V to egui events.
+eframe = { version = "0.38", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "system_fonts",
+    "clipboard",
+] }
+
+# X11 / Wayland backends are only needed on a Linux desktop. They are declared per
+# target so a Windows build does not pull in smithay and friends.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "system_fonts",
+    "clipboard",
+    "x11",
+    "wayland",
+] }

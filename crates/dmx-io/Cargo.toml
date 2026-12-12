@@ -1,0 +1,11 @@
+[package]
+name = "dmx-io"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "File formats for the depthmapX Rust rewrite (DXF, SHP, GeoJSON, CSV/TSV, native .graph)"
+
+[dependencies]
+dmx-core = { path = "../dmx-core" }
+# GeoJSON only: pure Rust, no C, so the static musl builds stay self contained
+serde_json = "1"

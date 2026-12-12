@@ -1,0 +1,10 @@
+/target
+/dist
+
+# UI screenshots stay local, they are large and not needed to build
+docs/*.png
+
+# editor / OS noise
+*.swp
+.DS_Store
+Thumbs.db
