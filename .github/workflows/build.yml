@@ -76,6 +76,31 @@ jobs:
         # invoked through bash so the checkout mode bit does not matter
         run: bash ./scripts/package.sh '${{ matrix.label }}' '${{ matrix.target }}'
 
+      # A .rc file that never reached the linker would leave the exe with the
+      # generic icon, and nothing else in the build would notice.
+      - name: Verify the exe resources
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = 'target/release/dmx-gui.exe'
+          $ico = 'assets/icon.ico'
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $icons = [IO.File]::ReadAllBytes((Resolve-Path $ico))
+          # the first image in the .ico, byte for byte, has to be in the PE
+          $at = [BitConverter]::ToUInt32($icons, 12)
+          $want = $icons[$at..($at + 39)]
+          $found = $false
+          for ($i = 0; $i -le $bytes.Length - $want.Length; $i++) {
+            if ($bytes[$i] -ne $want[0]) { continue }
+            $same = $true
+            for ($j = 1; $j -lt $want.Length; $j++) {
+              if ($bytes[$i + $j] -ne $want[$j]) { $same = $false; break }
+            }
+            if ($same) { $found = $true; break }
+          }
+          if (-not $found) { throw "$exe has no icon resource: the .rc was not linked in" }
+          Write-Host "$exe carries the application icon"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
