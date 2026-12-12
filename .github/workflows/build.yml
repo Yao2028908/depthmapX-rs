@@ -2,17 +2,11 @@ name: build
 
 on:
   push:
-    # `rust` is the branch that carries the pure Rust rewrite in the fork of
-    # SpaceGroupUCL/depthmapX, where the C++ tree stays on master.
+    # `main` carries the pure Rust rewrite.
     branches: [main, master, rust]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      macos:
-        description: Also build the macOS packages (needs a macOS runner)
-        type: boolean
-        default: false
 
 # a newer push to the same branch supersedes the run in flight
 concurrency:
@@ -30,7 +24,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is parked, see the dist-macos job below.
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
@@ -89,72 +82,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Parked on purpose: GitHub does not schedule macOS runners for this account
-  # (macos-13, macos-14 and macos-15 all sat queued and were cancelled). Start a
-  # run from the Actions tab with the "macos" input ticked once that is fixed.
-  dist-macos:
-    name: dist (macos-universal)
-    if: github.event_name == 'workflow_dispatch' && inputs.macos
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-universal
-      - name: Package (macOS universal)
-        shell: bash
-        run: |
-          set -euo pipefail
-          for t in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release -p dmx-cli -p dmx-gui --target "$t"
-          done
-          mkdir -p target/universal
-          for b in dmx dmx-gui; do
-            lipo -create \
-              -output "target/universal/$b" \
-              "target/aarch64-apple-darwin/release/$b" \
-              "target/x86_64-apple-darwin/release/$b"
-          done
-          DMX_BIN_DIR=target/universal bash ./scripts/package.sh macos-universal
-
-          # A bare Mach-O binary has no menu bar and no Dock icon, so ship the
-          # GUI inside a real .app bundle as well.
-          version="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' crates/dmx-cli/Cargo.toml | head -n1)"
-          app="target/dmx-gui.app"
-          rm -rf "$app"
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          cp target/universal/dmx-gui "$app/Contents/MacOS/dmx-gui"
-          chmod +x "$app/Contents/MacOS/dmx-gui"
-          cat > "$app/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>depthmapX (Rust)</string>
-            <key>CFBundleDisplayName</key><string>depthmapX (Rust)</string>
-            <key>CFBundleIdentifier</key><string>org.depthmapx.rust</string>
-            <key>CFBundleExecutable</key><string>dmx-gui</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.1.0</string>
-            <key>CFBundleVersion</key><string>0.1.0</string>
-            <key>LSMinimumSystemVersion</key><string>11.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-            <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          ditto -c -k --keepParent "$app" "dist/dmx-$version-macos-universal-app.zip"
-          ls -l dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dmx-macos-universal
-          path: dist/*
-          if-no-files-found: error
-
+  # The macOS package is built by the separate `macos` workflow: it needs both
+  # Apple targets and `lipo`, and it attaches the result to a release by hand.
   release:
     name: release
     if: startsWith(github.ref, 'refs/tags/v')

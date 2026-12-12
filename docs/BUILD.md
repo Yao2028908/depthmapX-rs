@@ -170,20 +170,41 @@ scripts/package.sh [label] [target]
 两个脚本都会把 `README.md` 与 `docs/VALIDATION.md` 一起放进包里，
 输出到 `dist/dmx-<version>-<label>.(zip|tar.gz)`。
 
-## macOS：GitHub 托管 runner 不可用时
+## macOS
 
-如果 `macos-latest` 的作业一直停在 queued、`runner_name` 为空、约 15 分钟后被取消，
-而同一工作流里的 `ubuntu-latest` / `windows-latest` 秒级分配到机器，那代码没有问题，
-是账号拿不到 macOS 运行器。三条出路，按优先级：
+GitHub 托管的 macOS 机器现在能分配给这个仓库（实测作业会拿到
+`runner: GitHub Actions ...`，不再是排队后被取消），所以 macOS 包由独立工作流
+`.github/workflows/macos.yml` 产出：
 
-1. **修好 GitHub 额度**（首选，零改动）：到 https://github.com/settings/billing
-   补付款方式并完成验证，然后在 Actions 页面 Re-run 被取消的 `dist (macos-universal)`。
-2. **换一个免费的 macOS CI**（本仓库已备好配置，只需授权一次）：
-   * Cirrus CI：安装 Cirrus CI 的 GitHub App，推一次提交即执行 `.cirrus.yml`；
-   * AppVeyor：在 ci.appveyor.com 添加本仓库，推一次提交即执行 `appveyor.yml`。
-   两者都会在 `dist/` 产出 `dmx-0.1.0-macos-universal.tar.gz`。
-3. **有 Mac 就本地构建**：`cargo build --release`，然后
-   `bash ./scripts/package.sh macos-universal`。
+1. 到 Actions 页选 **macos** → **Run workflow**，填入要挂载的 release tag（默认 `v0.1.0`）；
+2. 它在 `macos-latest` 上分别编 `aarch64-apple-darwin` 与 `x86_64-apple-darwin`，
+   用 `lipo` 合成通用二进制，跑 `scripts/package.sh macos-universal`，
+   再用 `gh release upload --clobber` 直接挂到那个 release。
+
+命令行同理：
+
+```bash
+gh workflow run macos.yml -f tag=v0.1.0
+```
+
+产出两个文件：
+
+* `dmx-<version>-macos-universal.tar.gz`：`dmx` 与 `dmx-gui`，Intel 与 Apple Silicon 通用；
+* `dmx-<version>-macos-universal-app.zip`：同一个 GUI 包成 `dmx-gui.app`，
+  有菜单栏和 Dock 图标，解压后拖进「应用程序」即可。
+
+两个包都没有签名，首次启动要右键 →「打开」，或者
+
+```bash
+xattr -dr com.apple.quarantine dmx-gui.app
+```
+
+本机有 Mac 也可以直接构建：
+
+```bash
+cargo build --release
+bash ./scripts/package.sh macos-universal
+```
 
 Windows 上无法交叉编译出 macOS 二进制：链接阶段需要 Apple SDK 里的 `libSystem`
 与各 `*.framework` 存根，缺了它们 `rust-lld` 也生成不出 Mach-O。

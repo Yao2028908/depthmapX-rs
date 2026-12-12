@@ -147,7 +147,7 @@ fn main() -> eframe::Result<()> {
             eprintln!("cannot write {}: {}", png_path, e);
             std::process::exit(1);
         }
-        if let Err(e) = std::fs::write(&ico_path, icon::ico(&png)) {
+        if let Err(e) = std::fs::write(&ico_path, icon::ico()) {
             eprintln!("cannot write {}: {}", ico_path, e);
             std::process::exit(1);
         }
