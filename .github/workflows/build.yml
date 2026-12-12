@@ -84,7 +84,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $exe = 'target/release/dmx-gui.exe'
+          $exe = 'target/${{ matrix.target }}/release/dmx-gui.exe'
           $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
           $peAt = [BitConverter]::ToInt32($bytes, 0x3C)
           $sections = [BitConverter]::ToUInt16($bytes, $peAt + 6)
