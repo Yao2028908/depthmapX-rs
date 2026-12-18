@@ -10,7 +10,7 @@ on:
       tag:
         description: Release tag that receives the packages
         required: true
-        default: v0.1.0
+        default: v0.2.0
 
 permissions:
   contents: write
