@@ -91,6 +91,8 @@ impl Gui {
         initial: Option<std::path::PathBuf>,
         vga: Option<(f32, usize)>,
         unit: Option<dmx_core::units::Unit>,
+        mesh: Option<std::path::PathBuf>,
+        points: Option<std::path::PathBuf>,
     ) -> Self {
         let mut app = DmxApp::default();
         if let Some(unit) = unit {
@@ -110,6 +112,16 @@ impl Gui {
                     Ok(()) => app.log_line(format!("VGA ready (grid {:.2})", grid)),
                     Err(e) => app.log_line(format!("vga failed: {}", e)),
                 }
+            }
+        }
+        if let Some(path) = mesh {
+            if let Err(e) = app.load_path(&path) {
+                app.log_line(format!("3D mesh failed: {}", e));
+            }
+        }
+        if let Some(path) = points {
+            if let Err(e) = app.load_path(&path) {
+                app.log_line(format!("3D viewpoints failed: {}", e));
             }
         }
         Gui { app, browser: ui::Browser::new(dir) }
@@ -208,7 +220,8 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_maximized(true)
+            .with_inner_size([1331.0, 851.0])
+            .with_position([40.0, 30.0])
             .with_min_inner_size([720.0, 460.0])
             .with_title("depthmapX (Rust)")
             .with_icon(icon::egui_icon()),
@@ -218,12 +231,16 @@ fn main() -> eframe::Result<()> {
     let mut vga_grid = None;
     let mut vga_mode = 0usize;
     let mut unit = None;
+    let mut mesh = None;
+    let mut points = None;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
             // the grid is a length in metres, like everywhere else in the UI
             "--vga" => vga_grid = it.next().and_then(|v| v.parse::<f32>().ok()),
             "--unit" => unit = it.next().and_then(|v| dmx_core::units::Unit::parse(&v)),
+            "--mesh" => mesh = it.next().map(std::path::PathBuf::from),
+            "--points" => points = it.next().map(std::path::PathBuf::from),
             "--vga-mode" => {
                 vga_mode = match it.next().as_deref() {
                     Some("local") => 1,
@@ -239,6 +256,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "depthmapX (Rust)",
         options,
-        Box::new(move |_cc| Ok(Box::new(Gui::new(initial, vga, unit)))),
+        Box::new(move |_cc| Ok(Box::new(Gui::new(initial, vga, unit, mesh, points)))),
     )
 }

@@ -375,6 +375,7 @@ impl PointMap {
     /// Add a drawing line (also a blocker) to the map.
     pub fn add_blocker(&mut self, line: Line) {
         self.blockers.push(line);
+        self.rebuild_grid();
     }
 
     /// True when the straight segment between two points is not blocked.
@@ -448,6 +449,88 @@ impl PointMap {
             }
         }
         true
+    }
+
+    /// Visible distance from `a` along `dir` until the first blocker line,
+    /// capped at `max_dist`.
+    ///
+    /// The blocker grid is walked with the same Amanatides–Woo voxel traversal
+    /// as [`Self::visible`]; only lines registered in the traversed cells are
+    /// intersected. Returns `max_dist` when nothing blocks the ray.
+    pub fn ray_distance(&self, a: Point2f, dir: Point2f, max_dist: f64) -> f64 {
+        if self.blockers.is_empty() || max_dist <= 0.0 {
+            return max_dist.max(0.0);
+        }
+        let len = (dir.x * dir.x + dir.y * dir.y).sqrt();
+        if len < 1e-12 {
+            return max_dist;
+        }
+        let dx = dir.x / len;
+        let dy = dir.y / len;
+        let b = Point2f::new(a.x + dx * max_dist, a.y + dy * max_dist);
+        let ray_region = Region::spanning(a, b);
+        let cell = self.grid_cell.max(1e-9);
+        let mut cx = (a.x / cell).floor() as i64;
+        let mut cy = (a.y / cell).floor() as i64;
+        let ex = (b.x / cell).floor() as i64;
+        let ey = (b.y / cell).floor() as i64;
+        let step_x: i64 = if dx > 0.0 { 1 } else if dx < 0.0 { -1 } else { 0 };
+        let step_y: i64 = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 };
+        let t_delta_x = if dx != 0.0 { (cell / dx).abs() } else { f64::INFINITY };
+        let t_delta_y = if dy != 0.0 { (cell / dy).abs() } else { f64::INFINITY };
+        let mut t_max_x = if dx != 0.0 {
+            let boundary = if step_x > 0 { (cx as f64 + 1.0) * cell } else { cx as f64 * cell };
+            ((boundary - a.x) / dx).abs()
+        } else {
+            f64::INFINITY
+        };
+        let mut t_max_y = if dy != 0.0 {
+            let boundary = if step_y > 0 { (cy as f64 + 1.0) * cell } else { cy as f64 * cell };
+            ((boundary - a.y) / dy).abs()
+        } else {
+            f64::INFINITY
+        };
+        let guard = (ex - cx).abs() + (ey - cy).abs() + 8;
+        let mut steps = 0i64;
+        let mut best = max_dist;
+        loop {
+            if let Some(list) = self.grid.get(&(cx as i32, cy as i32)) {
+                for &li in list {
+                    let l = self.blockers[li];
+                    if !l.region().intersects(&ray_region, 0.0) {
+                        continue;
+                    }
+                    let elx = l.b.x - l.a.x;
+                    let ely = l.b.y - l.a.y;
+                    let denom = dx * ely - dy * elx;
+                    if denom.abs() < 1e-12 {
+                        continue;
+                    }
+                    let px = l.a.x - a.x;
+                    let py = l.a.y - a.y;
+                    let t = (px * ely - py * elx) / denom;
+                    let u = (px * dy - py * dx) / denom;
+                    if t > 1e-7 && t < best && u >= -1e-9 && u <= 1.0 + 1e-9 {
+                        best = t;
+                    }
+                }
+            }
+            if cx == ex && cy == ey {
+                break;
+            }
+            if t_max_x < t_max_y {
+                cx += step_x;
+                t_max_x += t_delta_x;
+            } else {
+                cy += step_y;
+                t_max_y += t_delta_y;
+            }
+            steps += 1;
+            if steps > guard {
+                break;
+            }
+        }
+        best
     }
 
     /// Build the visibility graph: every filled point is connected to the filled
@@ -541,22 +624,16 @@ impl PointMap {
     }
 
     /// Extract the packed visibility graph for analysis modules.
+    ///
+    /// `Point::neighbours` already stores packed indices (0..n over the filled
+    /// points in cell order), which is exactly what `PointGraph` expects, so
+    /// the lists are passed through as they are.
     pub fn graph(&self) -> PointGraph {
         let indices = self.filled_indices();
-        let mut position = HashMap::new();
-        for (k, &idx) in indices.iter().enumerate() {
-            position.insert(idx, k);
-        }
-        let mut neighbours = Vec::with_capacity(indices.len());
-        for &idx in &indices {
-            let mut list: Vec<(usize, f64)> = self.points[idx]
-                .neighbours
-                .iter()
-                .filter_map(|(n, d)| position.get(n).map(|k| (*k, *d)))
-                .collect();
-            list.sort_by(|a, b| a.0.cmp(&b.0));
-            neighbours.push(list);
-        }
+        let neighbours: Vec<Vec<(usize, f64)>> = indices
+            .iter()
+            .map(|&idx| self.points[idx].neighbours.clone())
+            .collect();
         PointGraph { indices, neighbours }
     }
 }
@@ -568,4 +645,87 @@ pub struct PointGraph {
     pub indices: Vec<usize>,
     /// Packed index -> visible neighbours with metric distance.
     pub neighbours: Vec<Vec<(usize, f64)>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::Line;
+
+    #[test]
+    fn graph_passes_packed_neighbours_through() {
+        // 8 x 6 m box with a 1 m grid and an interior wall.
+        let lines = vec![
+            Line::from_xy(0.0, 0.0, 8.0, 0.0),
+            Line::from_xy(8.0, 0.0, 8.0, 6.0),
+            Line::from_xy(8.0, 6.0, 0.0, 6.0),
+            Line::from_xy(0.0, 6.0, 0.0, 0.0),
+            Line::from_xy(4.0, 0.0, 4.0, 4.0),
+        ];
+        let region = Region::new(Point2f::new(0.0, 0.0), Point2f::new(8.0, 6.0));
+        let mut map = PointMap::new(region, 1.0, Point2f::default());
+        map.set_blockers(lines);
+        let filled = map.make_points_largest();
+        assert!(filled >= 20, "filled {}", filled);
+        map.build_visibility_graph();
+        let graph = map.graph();
+        let n = graph.indices.len();
+        let mut degrees = vec![0usize; n];
+        for (u, list) in graph.neighbours.iter().enumerate() {
+            degrees[u] = list.len();
+            assert_eq!(degrees[u], map.connectivity(graph.indices[u]));
+            for &(v, d) in list {
+                assert!(v < n, "neighbour index {} out of range {}", v, n);
+                assert_ne!(v, u, "self loop at node {}", u);
+                assert!(d > 0.0);
+                assert!(
+                    graph.neighbours[v].iter().any(|&(w, _)| w == u),
+                    "arc {} -> {} is not symmetric",
+                    u,
+                    v
+                );
+            }
+        }
+        // The open box (three points cannot be isolated by one short wall) is
+        // one connected component in the visibility graph.
+        let mut seen = vec![false; n];
+        let mut stack = vec![0usize];
+        seen[0] = true;
+        let mut reached = 0;
+        while let Some(u) = stack.pop() {
+            reached += 1;
+            for &(v, _) in &graph.neighbours[u] {
+                if !seen[v] {
+                    seen[v] = true;
+                    stack.push(v);
+                }
+            }
+        }
+        assert_eq!(reached, n, "visibility graph split into components");
+    }
+
+    #[test]
+    fn ray_distance_stops_at_the_first_blocker() {
+        let lines = vec![
+            Line::from_xy(0.0, 0.0, 10.0, 0.0),
+            Line::from_xy(10.0, 0.0, 10.0, 10.0),
+            Line::from_xy(10.0, 10.0, 0.0, 10.0),
+            Line::from_xy(0.0, 10.0, 0.0, 0.0),
+            Line::from_xy(6.0, 2.0, 6.0, 8.0),
+        ];
+        let region = Region::new(Point2f::new(0.0, 0.0), Point2f::new(10.0, 10.0));
+        let mut map = PointMap::new(region, 1.0, Point2f::default());
+        map.set_blockers(lines);
+        // wall at x=6 is 4 m to the east of (2,5); the outer wall is 8 m to the west
+        let d = map.ray_distance(Point2f::new(2.5, 5.0), Point2f::new(1.0, 0.0), 50.0);
+        assert!((d - 3.5).abs() < 1e-6, "east ray {}", d);
+        let d = map.ray_distance(Point2f::new(2.5, 5.0), Point2f::new(-1.0, 0.0), 50.0);
+        assert!((d - 2.5).abs() < 1e-6, "west ray {}", d);
+        // the partition runs y = 2..8, so a ray from (2.5, 8.5) north hits the outer wall at 1.5
+        let d = map.ray_distance(Point2f::new(2.5, 8.5), Point2f::new(0.0, 1.0), 50.0);
+        assert!((d - 1.5).abs() < 1e-6, "north ray {}", d);
+        // capped at max_dist when the wall is farther away
+        let d = map.ray_distance(Point2f::new(2.5, 5.0), Point2f::new(1.0, 0.0), 2.0);
+        assert!((d - 2.0).abs() < 1e-6, "capped ray {}", d);
+    }
 }

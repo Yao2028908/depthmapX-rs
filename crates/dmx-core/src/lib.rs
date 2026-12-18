@@ -15,12 +15,14 @@
 pub mod analysis;
 pub mod attr;
 pub mod geom;
+pub mod mesh3d;
 pub mod pointmap;
 pub mod shape;
 pub mod units;
 
 pub use attr::{AttributeTable, Column, ColumnKind, Value};
 pub use geom::{Line, Point2f, Region};
+pub use mesh3d::{Mesh3d, Point3f, Tri};
 pub use pointmap::PointMap;
 pub use shape::{Connector, MapType, SalaShape, ShapeKind, ShapeMap};
 pub use units::{format_area, format_length, guess_unit, median_length, percentile_length, Scale, Unit};
